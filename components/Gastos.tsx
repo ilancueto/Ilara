@@ -4,7 +4,8 @@
 // COMPONENTE PRINCIPAL: GASTOS (PASTEL)
 // ============================================
 
-import { useState, useEffect, useCallback } from 'react';
+import { businessDate } from '@/lib/domain/finance/businessTime'
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Expense, ExpenseFormData, ExpenseFilters } from '@/lib/types';
 import { getExpenses, createExpense, updateExpense, deleteExpense, getExpenseStats, getExpenseReceiptViewUrl } from '@/lib/expenseService';
 import { exportToCSV } from '@/lib/expenseUtils';
@@ -26,6 +27,8 @@ export default function Gastos() {
     const { showSuccess, showError } = useToast();
     const { confirm, confirmProps } = useConfirm();
     const [expenses, setExpenses] = useState<Expense[]>([]);
+    const statsRequest = useRef(0);
+    const [statsError, setStatsError] = useState(false);
     const [stats, setStats] = useState<ExpenseStatsType | null>(null);
     const [filters, setFilters] = useState<ExpenseFilters>({});
     const [isLoading, setIsLoading] = useState(true);
@@ -56,10 +59,15 @@ export default function Gastos() {
 
     // Cargar estadísticas
     const loadStats = async () => {
+        const request = ++statsRequest.current;
         try {
             const data = await getExpenseStats();
+            if (request !== statsRequest.current) return;
+            setStatsError(false);
             setStats(data);
         } catch (error) {
+            if (request !== statsRequest.current) return;
+            setStatsError(true);
             console.error('Error loading stats:', error);
         }
     };
@@ -73,13 +81,19 @@ export default function Gastos() {
     }, []);
 
 
+    const refreshStats = () => {
+        setStatsError(false);
+        setStats(null);
+        void loadStats();
+    };
+
     // Manejar creación/edición (evita doble envío deshabilitando el botón mientras guarda)
     const handleSubmit = async (data: ExpenseFormData) => {
         if (isSubmitting) return;
         setIsSubmitting(true);
         try {
             if (editingExpense) {
-                await updateExpense(editingExpense.id, data);
+                await updateExpense(editingExpense.id, data, editingExpense.receipt_url ?? null);
                 showSuccess('Gasto actualizado correctamente');
             } else {
                 await createExpense(data);
@@ -89,7 +103,7 @@ export default function Gastos() {
             setEditingExpense(undefined);
             setReceiptPreviewForForm(null);
             loadExpenses();
-            loadStats();
+            refreshStats();
         } catch (error: unknown) {
             console.error('Error saving expense:', error);
             const err = error as { message?: string; name?: string } | null;
@@ -117,7 +131,7 @@ export default function Gastos() {
             await deleteExpense(id);
             showSuccess('Gasto eliminado correctamente');
             loadExpenses();
-            loadStats();
+            refreshStats();
         } catch (error) {
             trackError(error, { event: ObservabilityEvent.SERVER_ERROR, route: '/gastos' });
             showError('Error al eliminar gasto');
@@ -156,7 +170,7 @@ export default function Gastos() {
             setExpenses(expenses.filter(e => !gastosSeleccionados.has(e.id)));
             setGastosSeleccionados(new Set());
             setMostrarEliminarGastosModal(false);
-            loadStats();
+            refreshStats();
             showSuccess('Gastos eliminados correctamente.');
         } catch (error) {
             trackError(error, { event: ObservabilityEvent.SERVER_ERROR, route: '/gastos' });
@@ -181,7 +195,7 @@ export default function Gastos() {
 
     // Exportar a CSV
     const handleExport = () => {
-        exportToCSV(expenses, `gastos-${new Date().toISOString().split('T')[0]}.csv`);
+        exportToCSV(expenses, `gastos-${businessDate()}.csv`);
         showSuccess('Gastos exportados correctamente');
     };
 
@@ -224,7 +238,12 @@ export default function Gastos() {
 
             {showStats && (
                 <div className="animate-fade-in">
-                    <ExpenseStatsComponent stats={stats} isLoading={!stats} />
+                    {statsError ? (
+                        <div role="alert" className="mb-6">
+                            No se pudieron cargar las estadísticas de gastos.{' '}
+                            <button type="button" className="underline" onClick={refreshStats}>Reintentar</button>
+                        </div>
+                    ) : <ExpenseStatsComponent stats={stats} isLoading={!stats} />}
                 </div>
             )}
 

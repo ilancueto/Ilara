@@ -1,3 +1,5 @@
+import { BUSINESS_ZONE } from '@/lib/domain/finance/businessTime'
+
 /**
  * Utilidades para exportar CSV con formato compatible con Excel/LibreOffice (UTF-8, BOM).
  * Usamos punto y coma (;) como delimitador para que Excel en español/Argentina separe bien las columnas.
@@ -30,6 +32,7 @@ export function escapeCsvValue(val: unknown): string {
 /** Formatea fecha para CSV en formato dd/MM/yyyy (Argentina). */
 export function formatDateCsv(date: string | Date): string {
   return new Date(date).toLocaleDateString('es-AR', {
+    timeZone: typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? 'UTC' : BUSINESS_ZONE,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',

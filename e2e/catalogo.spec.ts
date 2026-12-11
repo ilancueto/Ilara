@@ -1,6 +1,21 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Catálogo público', () => {
+  test('Mi lista respeta la búsqueda y permite recuperar los favoritos', async ({ page }) => {
+    await page.goto('/catalogo')
+    await page.getByRole('button', { name: /^Guardar .+ en mi lista$/ }).first().click()
+    const list = page.getByRole('button', { name: /Mi lista · 1/ })
+    await list.click()
+    const saved = page.getByRole('button', { name: /^Quitar .+ de mi lista$/ })
+    await expect(saved).toHaveCount(1)
+    await page.getByRole('searchbox', { name: /buscar productos/i }).fill('sin-coincidencias-847233')
+    await expect(page.getByText('Ningún favorito coincide')).toBeVisible()
+    await expect(saved).toHaveCount(0)
+    await page.getByRole('button', { name: 'Limpiar filtros' }).click()
+    await expect(saved).toHaveCount(1)
+    await expect(list).toHaveAttribute('aria-pressed', 'true')
+  })
+
   for (const width of [390, 1440]) {
     test(`ficha, bolsa y formulario de pedido funcionan a ${width}px sin enviar el pedido`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })

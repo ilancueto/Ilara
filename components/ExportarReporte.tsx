@@ -1,5 +1,6 @@
 'use client'
 
+import { businessDate, businessRange } from '@/lib/domain/finance/businessTime'
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { createCsvBlob, CSV_DELIMITER, escapeCsvValue, formatDateCsv, formatNumberCsv } from '@/lib/csvUtils'
@@ -13,8 +14,8 @@ interface Props {
 
 export default function ExportarReporte({ mostrar, cerrar }: Props) {
     // Default dates: Inicio de mes y hoy
-    const hoy = new Date().toISOString().split('T')[0]
-    const primerDiaMes = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]
+    const hoy = businessDate()
+    const primerDiaMes = businessDate().slice(0, 7) + '-01'
 
     const [fechaInicio, setFechaInicio] = useState(primerDiaMes)
     const [fechaFin, setFechaFin] = useState(hoy)
@@ -25,7 +26,7 @@ export default function ExportarReporte({ mostrar, cerrar }: Props) {
         setCargando(true)
 
         try {
-            // 1. Obtener ventas
+            const { start, end } = businessRange(fechaInicio, fechaFin)
             const { data: ventas, error: errorVentas } = await supabase
                 .from('sales')
                 .select(`
@@ -38,9 +39,9 @@ export default function ExportarReporte({ mostrar, cerrar }: Props) {
                     notes,
                     status
                 `)
-                .gte('created_at', `${fechaInicio}T00:00:00`)
-                .lte('created_at', `${fechaFin}T23:59:59`)
-                .order('created_at', { ascending: false })
+                .gte('sale_date', start)
+                .lt('sale_date', end)
+                .order('sale_date', { ascending: false })
 
             if (errorVentas) throw errorVentas
 

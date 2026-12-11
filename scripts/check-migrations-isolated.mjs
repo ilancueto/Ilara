@@ -66,6 +66,19 @@ try {
   assert.equal((await db.query('SELECT stock FROM products WHERE id=1')).rows[0].stock, 20)
   await db.query(`SELECT public.transition_catalog_order($1,'cancelled','Isolated test')`, [order.order_id])
   assert.equal((await db.query('SELECT stock FROM products WHERE id=1')).rows[0].stock, 20, 'Repeated cancellation must not restore stock twice')
+  // El 1 de enero en UTC sigue siendo 31 de diciembre para el comercio.
+  await db.exec("SET TIME ZONE 'UTC'")
+  const payable = await db.query("SELECT public.finance_create_payable('Proveedor', 'Mercadería', 125) ->> 'id' AS id")
+  const movement = await db.query(
+    "SELECT public.finance_record_settlement($1, 125, 'efectivo', '2027-01-01T01:30:00Z') ->> 'expense_id' AS id",
+    [payable.rows[0].id]
+  )
+  const expense = await db.query('SELECT date::text AS day FROM public.expenses WHERE id=$1', [movement.rows[0].id])
+  assert.equal(expense.rows[0].day, '2026-12-31')
+  const snapshot = await db.query("SELECT public.finance_stage66_snapshot('2026-12-31', '2026-12-31') AS report")
+  assert.equal(snapshot.rows[0].report.summary.period_outflow, 125)
+  console.log('PASS: Argentina business day for late payments, expenses and financial reports')
+
   await db.exec('RESET ROLE')
   assert.equal((await db.query('SELECT count(*)::integer count FROM order_notification_outbox WHERE order_id=$1', [order.order_id])).rows[0].count, 3, 'Created, confirmed and cancelled events persist once each')
   await db.exec('SET ROLE service_role')

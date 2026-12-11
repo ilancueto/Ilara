@@ -1,7 +1,7 @@
 // Servicio para actualizar ventas (historial) y subir comprobantes
 import { getBrowserSupabase, getUser } from '@/lib/supabase/browser'
 import type { Venta } from '@/lib/domain/types'
-import { deleteReceiptObject, getReceiptSignedUrl, uploadReceiptFile } from '@/lib/receiptStorage'
+import { cleanupReceipt, deleteReceiptObject, getReceiptSignedUrl, uploadReceiptFile } from '@/lib/receiptStorage'
 
 export type SaleUpdateData = {
   sale_date?: string
@@ -23,10 +23,10 @@ export async function getSaleReceiptViewUrl(venta: Pick<Venta, 'receipt_url'>): 
   return getReceiptSignedUrl(venta.receipt_url)
 }
 
-export async function updateSale(id: number, data: SaleUpdateData): Promise<Venta> {
+export async function updateSale(id: number, data: SaleUpdateData, previousReceipt: string | null): Promise<Venta> {
   let receiptPath: string | undefined
 
-  if (data.receipt) {
+  if (data.receipt && !data.clearReceipt) {
     receiptPath = await uploadReceipt(data.receipt)
   }
 
@@ -43,20 +43,17 @@ export async function updateSale(id: number, data: SaleUpdateData): Promise<Vent
   if (user?.id) updatePayload.updated_by = user.id
 
   const supabase = getBrowserSupabase()
-  const { data: updated, error } = await supabase
-    .from('sales')
-    .update(updatePayload)
-    .eq('id', id)
-    .select()
-    .single()
+  const query = supabase.from('sales').update(updatePayload).eq('id', id)
+  const changesReceipt = updatePayload.receipt_url !== undefined
+  if (changesReceipt) {
+    if (previousReceipt === null) query.is('receipt_url', null)
+    else query.eq('receipt_url', previousReceipt)
+  }
+  const { data: updated, error, status } = await query.select().single()
 
   if (error) {
     if (error.code === 'PGRST204' && receiptPath !== undefined) {
-      try {
-        await deleteReceiptObject(receiptPath)
-      } catch {
-        /* ignore */
-      }
+      await cleanupReceipt(receiptPath)
       const fallbackPayload = { ...updatePayload } as Record<string, unknown>
       delete fallbackPayload.receipt_url
       const { data: fallbackUpdated, error: fallbackError } = await supabase
@@ -73,17 +70,14 @@ export async function updateSale(id: number, data: SaleUpdateData): Promise<Vent
         ;(err as Error & { updated: Venta }).updated = fallbackUpdated as Venta
         throw err
       }
-    }
-    if (receiptPath) {
-      try {
-        await deleteReceiptObject(receiptPath)
-      } catch {
-        /* ignore */
-      }
+    } else if (receiptPath && status >= 400 && status < 500) {
+      // Si se interrumpió la conexión, el servidor pudo haber confirmado el cambio.
+      await cleanupReceipt(receiptPath)
     }
     throw error
   }
 
+  if (changesReceipt && updated.receipt_url !== previousReceipt) await cleanupReceipt(previousReceipt)
   return updated
 }
 

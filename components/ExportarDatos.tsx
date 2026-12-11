@@ -1,5 +1,6 @@
 'use client'
 
+import { businessDate, businessRange } from '@/lib/domain/finance/businessTime'
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { getExpenses } from '@/lib/expenseService'
@@ -12,8 +13,8 @@ interface Props {
   cerrar: () => void
 }
 
-const hoy = () => new Date().toISOString().split('T')[0]
-const primerDiaMes = () => new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]
+const hoy = () => businessDate()
+const primerDiaMes = () => businessDate().slice(0, 7) + '-01'
 
 function descargarArchivo(blob: Blob, nombre: string) {
   const url = URL.createObjectURL(blob)
@@ -63,9 +64,10 @@ export default function ExportarDatos({ mostrar, cerrar }: Props) {
           : Promise.resolve([]),
         ventas
           ? (() => {
-              let q = supabase.from('sales').select('*').order('created_at', { ascending: false })
+              let q = supabase.from('sales').select('*').order('sale_date', { ascending: false })
               if (ventasDesde && ventasHasta) {
-                q = q.gte('created_at', ventasDesde).lte('created_at', ventasHasta)
+                const { start, end } = businessRange(ventasDesde, ventasHasta)
+                q = q.gte('sale_date', start).lt('sale_date', end)
               }
               return q.then(({ data }) => data ?? [])
             })()

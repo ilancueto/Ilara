@@ -3,7 +3,7 @@
 // ============================================
 
 import { ExpenseCategory, PaymentMethod, Expense, EXPENSE_CATEGORY_LABELS, PAYMENT_METHOD_LABELS } from './types';
-import { createCsvBlob, CSV_DELIMITER, escapeCsvValue, formatNumberCsv } from './csvUtils';
+import { createCsvBlob, CSV_DELIMITER, escapeCsvValue, formatDateCsv, formatNumberCsv } from './csvUtils';
 
 // Iconos por categoría
 export const getCategoryIcon = (category: ExpenseCategory): string => {
@@ -60,13 +60,7 @@ export const formatCurrency = (amount: number): string => {
 };
 
 // Formatear fecha
-export const formatDate = (date: string): string => {
-    return new Date(date).toLocaleDateString('es-AR', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-    });
-};
+export const formatDate = formatDateCsv;
 
 // Exportar a CSV (UTF-8 con BOM, formato lindo para Excel/Libre)
 export const exportToCSV = (expenses: Expense[], filename: string = 'gastos.csv'): void => {
