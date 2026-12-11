@@ -1,5 +1,6 @@
 'use client'
 
+import { businessDate, businessDateTime, businessInstant, BUSINESS_ZONE } from '@/lib/domain/finance/businessTime'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDialogA11y } from '@/hooks/useDialogA11y'
 import { ArrowDownLeft, ArrowUpRight, CalendarDays, CheckCircle2, CircleDollarSign, Plus, Scale, X } from 'lucide-react'
@@ -23,13 +24,8 @@ const money = (value: number) => new Intl.NumberFormat('es-AR', {
 }).format(Number(value) || 0)
 
 function defaultPeriod() {
-  const now = new Date()
-  const from = new Date(now.getFullYear(), now.getMonth(), 1)
-  const local = (date: Date) => {
-    const offset = date.getTimezoneOffset() * 60_000
-    return new Date(date.getTime() - offset).toISOString().slice(0, 10)
-  }
-  return { from: local(from), to: local(now) }
+  const to = businessDate()
+  return { from: to.slice(0, 7) + '-01', to }
 }
 
 export default function FinanceLedger() {
@@ -50,7 +46,7 @@ export default function FinanceLedger() {
   const [settlement, setSettlement] = useState({
     amount: 0,
     paymentMethod: 'efectivo' as PaymentMethod,
-    occurredAt: new Date().toISOString().slice(0, 16),
+    occurredAt: businessDateTime(),
     note: '',
   })
 
@@ -82,7 +78,7 @@ export default function FinanceLedger() {
     setSettlement({
       amount: account.balance,
       paymentMethod: 'efectivo',
-      occurredAt: new Date().toISOString().slice(0, 16),
+      occurredAt: businessDateTime(),
       note: '',
     })
   }
@@ -119,7 +115,7 @@ export default function FinanceLedger() {
         accountId: settling.id,
         amount: settlement.amount,
         paymentMethod: settlement.paymentMethod,
-        occurredAt: new Date(settlement.occurredAt).toISOString(),
+        occurredAt: businessInstant(settlement.occurredAt),
         note: settlement.note || null,
         idempotencyKey: crypto.randomUUID(),
       })
@@ -276,7 +272,7 @@ export default function FinanceLedger() {
                 <div><p className="text-[10px] uppercase text-hint font-bold">Registrado</p><p className="font-bold mt-1 text-success">{money(account.paid_amount)}</p></div>
                 <div><p className="text-[10px] uppercase text-hint font-bold">Saldo</p><p className="font-black mt-1 text-warning">{money(account.balance)}</p></div>
               </div>
-              {account.movements.length > 0 && <div className="mt-4 space-y-2">{account.movements.slice(0, 3).map((movement) => <div key={movement.id} className="flex justify-between text-xs text-muted"><span>{new Date(movement.occurred_at).toLocaleDateString('es-AR')} · {PAYMENT_METHOD_LABELS[movement.payment_method]}</span><strong>{money(movement.amount)}</strong></div>)}</div>}
+              {account.movements.length > 0 && <div className="mt-4 space-y-2">{account.movements.slice(0, 3).map((movement) => <div key={movement.id} className="flex justify-between text-xs text-muted"><span>{new Date(movement.occurred_at).toLocaleDateString('es-AR', { timeZone: BUSINESS_ZONE })} · {PAYMENT_METHOD_LABELS[movement.payment_method]}</span><strong>{money(movement.amount)}</strong></div>)}</div>}
               {account.balance > 0 && account.status !== 'cancelled' && <div className="flex flex-wrap justify-end gap-2 mt-5"><button type="button" onClick={() => openSettlement(account)} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold text-sm"><CircleDollarSign className="w-4 h-4" /> {account.kind === 'receivable' ? 'Registrar cobro' : 'Registrar pago'}</button>{account.kind === 'payable' && account.paid_amount === 0 && <button type="button" onClick={() => void handleCancel(account)} className="px-3 py-2 rounded-xl text-sm font-bold text-danger border border-danger-line">Cancelar</button>}</div>}
             </PastelCard>
           ))}

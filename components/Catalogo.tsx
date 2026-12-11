@@ -126,6 +126,7 @@ export default function Catalogo({ initialCatalog = null, initialView }: Catalog
   const [mostrarLista, setMostrarLista] = useState(false)
 
   const {
+    productosFiltrados,
     totalItems,
     totalPaginas,
     itemsPagina,
@@ -277,7 +278,8 @@ export default function Catalogo({ initialCatalog = null, initialView }: Catalog
   const swatches = buildCatalogSwatches(productos, categorias)
   const rail = buildCatalogRail(productos)
   const presetActivo = activeBudgetPreset(precioMin, precioMax)
-  const listaProductos = productos.filter((p) => favoritos.has(p.id))
+  const favoritosDisponibles = productos.filter((p) => favoritos.has(p.id)).length
+  const listaProductos = productosFiltrados.filter((p) => favoritos.has(p.id))
   const enviarListaWhatsApp = () => {
     if (listaProductos.length === 0) return
     openWhatsApp(
@@ -365,7 +367,6 @@ export default function Catalogo({ initialCatalog = null, initialView }: Catalog
           hidden={searching}
           swatches={swatches}
           onSelectCategory={(id) => {
-            setMostrarLista(false)
             setCategoriaFiltro(id)
             document.querySelector('#productos')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
           }}
@@ -409,7 +410,6 @@ export default function Catalogo({ initialCatalog = null, initialView }: Catalog
                   className={`${styles.bchip} ${active ? styles.bchipActive : ''}`}
                   aria-pressed={active}
                   onClick={() => {
-                    setMostrarLista(false)
                     setPrecioMin(active ? 0 : preset.min)
                     setPrecioMax(active ? BUDGET_NO_LIMIT : preset.max)
                   }}
@@ -424,8 +424,8 @@ export default function Catalogo({ initialCatalog = null, initialView }: Catalog
               aria-pressed={mostrarLista}
               onClick={() => setMostrarLista((value) => !value)}
             >
-              <Heart size={16} aria-hidden fill={favoritos.ids.length > 0 ? 'currentColor' : 'none'} />
-              Mi lista · {favoritos.ids.length}
+              <Heart size={16} aria-hidden fill={favoritosDisponibles > 0 ? 'currentColor' : 'none'} />
+              Mi lista · {favoritosDisponibles}
             </button>
           </div>
           {activeFilterCount > 0 ? (
@@ -449,7 +449,7 @@ export default function Catalogo({ initialCatalog = null, initialView }: Catalog
           ) : null}
         </div>
 
-        {mostrarLista ? (
+        {mostrarLista && !cargando && !catalogLoadError ? (
           listaProductos.length > 0 ? (
             <>
               <div className={styles.grid}>
@@ -457,10 +457,17 @@ export default function Catalogo({ initialCatalog = null, initialView }: Catalog
               </div>
               <div className={styles.heroActions} style={{ marginTop: 32 }}>
                 <button className={styles.primaryBtn} type="button" onClick={enviarListaWhatsApp}>
-                  Enviar mi lista por WhatsApp
+                  {listaProductos.length < favoritosDisponibles ? 'Enviar favoritos visibles por WhatsApp' : 'Enviar mi lista por WhatsApp'}
                 </button>
               </div>
             </>
+          ) : favoritosDisponibles > 0 ? (
+            <EmptyState
+              title="Ningún favorito coincide"
+              body="Probá otra búsqueda o quitá los filtros para ver tu lista completa."
+              actionLabel="Limpiar filtros"
+              onAction={clearFilters}
+            />
           ) : (
             <EmptyState
               title="Tu lista está vacía"

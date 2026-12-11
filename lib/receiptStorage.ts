@@ -133,6 +133,16 @@ export async function getReceiptSignedUrl(
   return data.signedUrl
 }
 
+/** Una falla de Storage no debe convertir una edición ya confirmada en un error de guardado. */
+export async function cleanupReceipt(stored: string | null | undefined) {
+  if (!stored) return
+  try {
+    await deleteReceiptObject(stored)
+  } catch {
+    console.warn('[receipts] No se pudo eliminar el comprobante anterior')
+  }
+}
+
 export async function deleteReceiptObject(stored: string | null | undefined): Promise<void> {
   const path = receiptPathFromStored(stored)
   if (!path) return

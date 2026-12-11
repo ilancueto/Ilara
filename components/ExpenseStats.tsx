@@ -4,6 +4,7 @@
 // COMPONENTE: EXPENSE STATS (PASTEL)
 // ============================================
 
+import { businessDate } from '@/lib/domain/finance/businessTime';
 import { ExpenseStats } from '@/lib/types';
 import { formatCurrency, getCategoryIcon, getCategoryLabel } from '@/lib/expenseUtils';
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
@@ -30,9 +31,9 @@ export default function ExpenseStatsComponent({ stats, isLoading }: ExpenseStats
         return <Minus className="w-4 h-4" />;
     };
 
-    const daysElapsed = new Date().getDate() || 1;
+    const [year, month, daysElapsed] = businessDate().split('-').map(Number);
     const dailyAvg = stats.totalMonth / daysElapsed;
-    const daysInMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+    const daysInMonth = new Date(year, month, 0).getDate();
     const proyeccionMensual = dailyAvg * daysInMonth;
 
     return (

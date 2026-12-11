@@ -1,5 +1,7 @@
 'use client'
 
+import { formatDateCsv as formatDate } from '@/lib/csvUtils'
+import { businessDate } from '@/lib/domain/finance/businessTime'
 import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
@@ -31,10 +33,6 @@ const FinanceLedger = dynamic(() => import('@/components/FinanceLedger'), {
   loading: () => <div className="h-72 rounded-2xl bg-surface-soft animate-pulse" />,
 })
 
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' })
-}
-
 function formatCurrency(amount: number) {
   return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount)
 }
@@ -54,7 +52,7 @@ export default function Ingresos() {
   const [typeFilter, setTypeFilter] = useState<IncomeType | ''>('')
 
   const [form, setForm] = useState<IncomeFormData>({
-    date: new Date().toISOString().split('T')[0],
+    date: businessDate(),
     amount: 0,
     type: 'otro',
     description: '',
@@ -91,7 +89,7 @@ export default function Ingresos() {
   const openNew = () => {
     setEditing(null)
     setForm({
-      date: new Date().toISOString().split('T')[0],
+      date: businessDate(),
       amount: 0,
       type: 'otro',
       description: '',

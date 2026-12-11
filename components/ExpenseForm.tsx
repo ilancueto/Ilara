@@ -1,5 +1,6 @@
 'use client';
 
+import { businessDate } from '@/lib/domain/finance/businessTime'
 import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import { ExpenseFormData, ExpenseCategory, PaymentMethod, EXPENSE_CATEGORY_LABELS, PAYMENT_METHOD_LABELS, Expense } from '@/lib/types';
@@ -25,7 +26,7 @@ export default function ExpenseForm({
     isLoading,
 }: ExpenseFormProps) {
     const [formData, setFormData] = useState<ExpenseFormData>({
-        date: expense?.date || new Date().toISOString().split('T')[0],
+        date: expense?.date || businessDate(),
         category: expense?.category || 'otros',
         description: expense?.description || '',
         amount: expense?.amount || 0,

@@ -2,8 +2,10 @@
 // SERVICIO DE GASTOS - SUPABASE
 // ============================================
 
+import { format, parseISO, startOfMonth, subDays, subMonths } from 'date-fns';
+import { businessDate } from '@/lib/domain/finance/businessTime';
 import { getBrowserSupabase } from '@/lib/supabase/browser';
-import { deleteReceiptObject, getReceiptSignedUrl, uploadReceiptFile } from '@/lib/receiptStorage';
+import { cleanupReceipt, deleteReceiptObject, getReceiptSignedUrl, uploadReceiptFile } from '@/lib/receiptStorage';
 import {
     Expense,
     ExpenseFormData,
@@ -99,7 +101,7 @@ export async function createExpense(formData: ExpenseFormData): Promise<Expense>
 }
 
 // Actualizar gasto
-export async function updateExpense(id: string, formData: Partial<ExpenseFormData>): Promise<Expense> {
+export async function updateExpense(id: string, formData: Partial<ExpenseFormData>, previousReceipt: string | null): Promise<Expense> {
 
     // Si hay un nuevo comprobante, subirlo
     let receiptUrl: string | undefined;
@@ -119,22 +121,20 @@ export async function updateExpense(id: string, formData: Partial<ExpenseFormDat
     };
     if (user?.id) updateData.updated_by = user.id;
 
-    const { data, error } = await getBrowserSupabase()
+    const query = getBrowserSupabase()
         .from('expenses')
         .update(updateData as Record<string, never>)
-        .eq('id', id)
-        .select()
-        .single();
-
+        .eq('id', id);
+    if (receiptUrl) {
+        if (previousReceipt === null) query.is('receipt_url', null);
+        else query.eq('receipt_url', previousReceipt);
+    }
+    const { data, error, status } = await query.select().single();
     if (error) {
-        console.error('Error updating expense:', error);
-        // Si falla, eliminar el nuevo comprobante subido
-        if (receiptUrl) {
-            await deleteReceiptObject(receiptUrl);
-        }
+        if (receiptUrl && status >= 400 && status < 500) await cleanupReceipt(receiptUrl);
         throw error;
     }
-
+    if (receiptUrl && data.receipt_url !== previousReceipt) await cleanupReceipt(previousReceipt);
     return data;
 }
 
@@ -173,93 +173,53 @@ export async function getExpenseReceiptViewUrl(expense: Pick<Expense, 'receipt_u
 // Obtener estadísticas de gastos
 export async function getExpenseStats(): Promise<ExpenseStats> {
 
-    // Obtener fecha actual
-    const now = new Date();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
+    const today = businessDate();
+    const now = parseISO(today);
+    const recentStart = format(subDays(now, 29), 'yyyy-MM-dd');
+    const months = Array.from({ length: 6 }, (_, index) => {
+        const date = subMonths(startOfMonth(now), 5 - index);
+        return { key: format(date, 'yyyy-MM'), month: getMonthName(date), total: 0 };
+    });
+    const categories = new Map<ExpenseCategory, ExpenseStats['byCategory'][number]>();
 
-    // Primer día del mes actual
-    const firstDayCurrentMonth = new Date(currentYear, currentMonth, 1).toISOString().split('T')[0];
-
-    // Primer día del mes anterior
-    const firstDayPrevMonth = new Date(currentYear, currentMonth - 1, 1).toISOString().split('T')[0];
-    const lastDayPrevMonth = new Date(currentYear, currentMonth, 0).toISOString().split('T')[0];
-
-    // Gastos del mes actual
-    const { data: currentMonthExpenses } = await getBrowserSupabase()
-        .from('expenses')
-        .select('amount')
-        .gte('date', firstDayCurrentMonth);
-
-    const totalMonth = currentMonthExpenses?.reduce((sum, exp) => sum + Number(exp.amount), 0) || 0;
-
-    // Gastos del mes anterior
-    const { data: prevMonthExpenses } = await getBrowserSupabase()
-        .from('expenses')
-        .select('amount')
-        .gte('date', firstDayPrevMonth)
-        .lte('date', lastDayPrevMonth);
-
-    const totalPrevMonth = prevMonthExpenses?.reduce((sum, exp) => sum + Number(exp.amount), 0) || 0;
-
-    // Calcular porcentaje de cambio
-    const percentageChange = calculatePercentageChange(totalMonth, totalPrevMonth);
-
-    // Gastos por categoría (últimos 30 días)
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-    const { data: recentExpenses } = await getBrowserSupabase()
-        .from('expenses')
-        .select('category, amount')
-        .gte('date', thirtyDaysAgo);
-
-    const byCategory = recentExpenses?.reduce((acc, exp) => {
-        const existing = acc.find(item => item.category === exp.category);
-        if (existing) {
-            existing.total += Number(exp.amount);
-            existing.count += 1;
-        } else {
-            acc.push({
-                category: exp.category as ExpenseCategory,
-                total: Number(exp.amount),
-                count: 1,
-            });
-        }
-        return acc;
-    }, [] as { category: ExpenseCategory; total: number; count: number }[]) || [];
-
-    // Ordenar por total descendente
-    byCategory.sort((a, b) => b.total - a.total);
-
-    // Top 5 categorías
-    const topCategories = byCategory.slice(0, 5);
-
-    // Tendencia de los últimos 6 meses
-    const trend: { month: string; total: number }[] = [];
-    for (let i = 5; i >= 0; i--) {
-        const monthDate = new Date(currentYear, currentMonth - i, 1);
-        const firstDay = new Date(monthDate.getFullYear(), monthDate.getMonth(), 1).toISOString().split('T')[0];
-        const lastDay = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0).toISOString().split('T')[0];
-
-        const { data: monthExpenses } = await getBrowserSupabase()
+    // Una lectura para todos los indicadores, paginada según el límite de PostgREST.
+    let offset = 0;
+    while (true) {
+        const { data, error, count } = await getBrowserSupabase()
             .from('expenses')
-            .select('amount')
-            .gte('date', firstDay)
-            .lte('date', lastDay);
-
-        const total = monthExpenses?.reduce((sum, exp) => sum + Number(exp.amount), 0) || 0;
-
-        trend.push({
-            month: getMonthName(monthDate),
-            total,
-        });
+            .select('date, category, amount', { count: 'exact' })
+            .gte('date', months[0].key + '-01')
+            .lte('date', today)
+            .order('date').order('id')
+            .range(offset, offset + 999);
+        if (error) throw error;
+        if (!data || count === null || (!data.length && offset < count)) {
+            throw new Error('Respuesta incompleta al consultar gastos');
+        }
+        for (const row of data) {
+            const amount = Number(row.amount);
+            const month = months.find((item) => item.key === row.date.slice(0, 7));
+            if (month) month.total += amount;
+            if (row.date < recentStart) continue;
+            const category = row.category as ExpenseCategory;
+            const entry = categories.get(category) ?? { category, total: 0, count: 0 };
+            entry.total += amount;
+            entry.count++;
+            categories.set(category, entry);
+        }
+        offset += data.length;
+        if (offset >= count) break;
     }
 
+    const totalMonth = months[5].total;
+    const totalPrevMonth = months[4].total;
+    const byCategory = [...categories.values()].sort((a, b) => b.total - a.total);
     return {
         totalMonth,
         totalPrevMonth,
-        percentageChange,
+        percentageChange: calculatePercentageChange(totalMonth, totalPrevMonth),
         byCategory,
-        trend,
-        topCategories,
+        trend: months.map(({ month, total }) => ({ month, total })),
+        topCategories: byCategory.slice(0, 5),
     };
 }

@@ -10,7 +10,7 @@ import { updateSale, SaleUpdateData, getSaleReceiptViewUrl } from '@/lib/saleSer
 import { PastelCard } from '@/components/ui/PastelCard'
 import { useToast } from '@/context/ToastContext'
 import { X, Upload, Trash2, User, Banknote, CreditCard, FileText, ExternalLink, Clock, Receipt } from 'lucide-react'
-import { format } from 'date-fns'
+import { businessDate, editedSaleDate } from '@/lib/domain/finance/businessTime'
 
 interface FormularioEditarVentaProps {
   venta: Venta
@@ -33,7 +33,7 @@ export default function FormularioEditarVenta({
   const dialogRef = useRef<HTMLDivElement>(null)
   useDialogA11y(true, onCancelar, dialogRef)
   const [saleDate, setSaleDate] = useState(
-    venta.sale_date ? format(new Date(venta.sale_date), 'yyyy-MM-dd') : ''
+    venta.sale_date ? businessDate(new Date(venta.sale_date)) : ''
   )
   const [customerName, setCustomerName] = useState(venta.customer_name || '')
   const [customerId, setCustomerId] = useState<number | null>(venta.customer_id ?? null)
@@ -48,7 +48,7 @@ export default function FormularioEditarVenta({
   const [eligioOtro, setEligioOtro] = useState(false)
 
   useEffect(() => {
-    setSaleDate(venta.sale_date ? format(new Date(venta.sale_date), 'yyyy-MM-dd') : '')
+    setSaleDate(venta.sale_date ? businessDate(new Date(venta.sale_date)) : '')
     setCustomerName(venta.customer_name || '')
     setCustomerId(venta.customer_id ?? null)
     setPaymentMethod(venta.payment_method || 'efectivo')
@@ -148,7 +148,7 @@ export default function FormularioEditarVenta({
     setGuardando(true)
     try {
       const data: SaleUpdateData = {
-        sale_date: saleDate ? new Date(saleDate).toISOString() : undefined,
+        sale_date: editedSaleDate(venta.sale_date, saleDate),
         customer_name: customerName.trim() || null,
         customer_id: customerId,
         payment_method: paymentMethod,
@@ -156,7 +156,7 @@ export default function FormularioEditarVenta({
         receipt: receiptFile,
         clearReceipt: clearReceipt || undefined,
       }
-      const updated = await updateSale(venta.id, data)
+      const updated = await updateSale(venta.id, data, venta.receipt_url ?? null)
       onGuardar(updated)
     } catch (err: unknown) {
       console.error('Error al actualizar venta:', err)

@@ -4,8 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase, Venta, ItemVenta, Cliente } from '@/lib/supabase'
 import { Calendar, DollarSign, Receipt, ChevronDown, CreditCard, Banknote, FileText, FileSpreadsheet, ShoppingBag, Pencil, Trash2, Printer, Clock, Scale, RotateCcw } from 'lucide-react'
 import { panelHref } from '@/lib/appNavigation'
-import { format, startOfDay, startOfWeek, startOfMonth } from 'date-fns'
-import { es } from 'date-fns/locale'
+import { businessRange, BUSINESS_ZONE, historyPeriod } from '@/lib/domain/finance/businessTime'
 import ExportarReporte from './ExportarReporte'
 import Loader from './Loader'
 import FormularioEditarVenta from './FormularioEditarVenta'
@@ -18,6 +17,10 @@ import { BulkActionDialog, BulkSelectList } from '@/components/ui/BulkActionDial
 import { listCatalogCollections } from '@/lib/domain/finance/browserFinance'
 import { paymentMethodLabel, type PaymentMethodCode } from '@/lib/domain/payments/states'
 import { formatPesoAR } from '@/lib/formatPesoAR'
+
+const saleClock = new Intl.DateTimeFormat('es-AR', {
+    timeZone: BUSINESS_ZONE, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+})
 
 export default function HistorialVentas({ onOpenFinance }: { onOpenFinance?: () => void } = {}) {
     const { showSuccess, showError } = useToast()
@@ -52,16 +55,13 @@ export default function HistorialVentas({ onOpenFinance }: { onOpenFinance?: () 
             .select(
                 'id, sale_date, total, payment_method, payment_breakdown, customer_name, customer_id, notes, status, created_at, receipt_url, created_by, updated_by'
             )
-            .order('created_at', { ascending: false })
+            .order('sale_date', { ascending: false })
 
         // Aplicar filtro de fecha
-        const ahora = new Date()
-        if (filtroFecha === 'hoy') {
-            query = query.gte('created_at', startOfDay(ahora).toISOString())
-        } else if (filtroFecha === 'semana') {
-            query = query.gte('created_at', startOfWeek(ahora).toISOString())
-        } else if (filtroFecha === 'mes') {
-            query = query.gte('created_at', startOfMonth(ahora).toISOString())
+        if (filtroFecha !== 'todo') {
+            const { from, to } = historyPeriod(filtroFecha)
+            const { start, end } = businessRange(from, to)
+            query = query.gte('sale_date', start).lt('sale_date', end)
         }
 
         const { data } = await query
@@ -74,19 +74,7 @@ export default function HistorialVentas({ onOpenFinance }: { onOpenFinance?: () 
     }, [obtenerVentas])
 
     useEffect(() => {
-        const now = new Date()
-        const to = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
-        const fromDate =
-            filtroFecha === 'hoy'
-                ? startOfDay(now)
-                : filtroFecha === 'semana'
-                  ? startOfWeek(now)
-                  : filtroFecha === 'mes'
-                    ? startOfMonth(now)
-                    : null
-        const from = fromDate
-            ? new Date(fromDate.getTime() - fromDate.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
-            : '2016-01-01'
+        const { from, to } = historyPeriod(filtroFecha)
         void listCatalogCollections(from, to)
             .then((collections) => {
                 setCatalogInflow(collections.total)
@@ -435,7 +423,7 @@ export default function HistorialVentas({ onOpenFinance }: { onOpenFinance?: () 
                                         <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                                             <span className="flex items-center gap-1 bg-canvas px-1.5 py-0.5 rounded-md border border-line">
                                                 <Calendar className="w-3 h-3 text-hint flex-shrink-0" />
-                                                {format(new Date(venta.created_at), "d MMM, HH:mm", { locale: es })}
+                                                {saleClock.format(new Date(venta.sale_date))}
                                             </span>
                                             <span className="flex items-center gap-1 bg-canvas px-1.5 py-0.5 rounded-md border border-line">
                                                 {obtenerIconoPago(venta.payment_method)}
@@ -601,7 +589,8 @@ export default function HistorialVentas({ onOpenFinance }: { onOpenFinance?: () 
                     venta={ventaEditando}
                     clientes={clientes}
                     onGuardar={(actualizada) => {
-                        setVentas(ventas.map(v => v.id === actualizada.id ? { ...v, ...actualizada } : v))
+                        if (actualizada.sale_date !== ventaEditando.sale_date) void obtenerVentas()
+                        else setVentas(ventas.map(v => v.id === actualizada.id ? { ...v, ...actualizada } : v))
                         setVentaEditando(null)
                         showSuccess('Venta actualizada')
                     }}
@@ -664,7 +653,7 @@ export default function HistorialVentas({ onOpenFinance }: { onOpenFinance?: () 
                     items={ventasFiltradas.map((venta) => ({
                         id: venta.id,
                         label: `#${venta.id} · ${venta.customer_name || 'Consumidor final'} · $${venta.total.toLocaleString()}`,
-                        meta: format(new Date(venta.created_at), 'd MMM, HH:mm', { locale: es }),
+                        meta: saleClock.format(new Date(venta.sale_date)),
                         selected: ventasSeleccionadas.has(venta.id),
                         onToggle: () => toggleSeleccionVenta(venta.id),
                     }))}
